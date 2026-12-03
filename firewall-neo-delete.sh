@@ -28,9 +28,16 @@ ask() {
 
 ask "Action (allow/block): " action
 ask "Direction (in/out): " dir
-ask "Protocol (tcp/udp): " proto
-ask "Port number: " port
+ask "Protocol (tcp/udp/icmp): " proto
+case "$proto" in
+    icmp) ask "ICMP type (blank for all, e.g. echo-request): " icmptype ;;
+    *)    ask "Port number: " port ;;
+esac
 ask "Source or destination IP (blank for any): " ip
+logit="n"
+if [ "$action" = "block" ] && [ "$dir" = "in" ]; then
+    ask "Log blocked packets? (y/n): " logit
+fi
 
 case "$action" in
     allow) target="ACCEPT"; rich="accept" ;;
@@ -39,14 +46,20 @@ case "$action" in
 esac
 
 case "$proto" in
-    tcp|udp) ;;
+    tcp|udp)
+        if ! [[ "$port" =~ ^[0-9]+$ ]] || [ "$port" -gt 65535 ]; then
+            echo "Invalid port"
+            exit 1
+        fi
+        ;;
+    icmp)
+        if [ -n "$icmptype" ] && ! firewall-cmd --get-icmptypes | tr ' ' '\n' | grep -qx "$icmptype"; then
+            echo "Invalid ICMP type. See: firewall-cmd --get-icmptypes"
+            exit 1
+        fi
+        ;;
     *) echo "Invalid protocol"; exit 1 ;;
 esac
-
-if ! [[ "$port" =~ ^[0-9]+$ ]] || [ "$port" -gt 65535 ]; then
-    echo "Invalid port"
-    exit 1
-fi
 
 if [ -n "$ip" ] && ! valid_ip "$ip"; then
     echo "Invalid IP"
@@ -55,11 +68,20 @@ fi
 
 case "$dir" in
     in)
-        if [ -n "$ip" ]; then
-            rule="rule family=\"ipv4\" source address=\"$ip\" port port=\"$port\" protocol=\"$proto\" $rich"
+        if [ "$proto" = "icmp" ]; then
+            if [ -n "$icmptype" ]; then
+                match="icmp-type name=\"$icmptype\""
+            else
+                match="protocol value=\"icmp\""
+            fi
         else
-            rule="rule family=\"ipv4\" port port=\"$port\" protocol=\"$proto\" $rich"
+            match="port port=\"$port\" protocol=\"$proto\""
         fi
+        rule="rule family=\"ipv4\""
+        [ -n "$ip" ] && rule="$rule source address=\"$ip\""
+        logpart=""
+        [ "$logit" = "y" ] && logpart=" log prefix=\"fw-neo \" level=\"warning\" limit value=\"5/m\""
+        rule="$rule $match$logpart $rich"
         echo "${RED}${BOLD}Rich rule to delete: $rule${RESET}"
         read -p "${BOLD}Delete this rule? (y/n): ${RESET}" confirm
         if [ "$confirm" = "y" ]; then
@@ -69,7 +91,12 @@ case "$dir" in
         fi
         ;;
     out)
-        args="ipv4 filter OUTPUT 0 -p $proto --dport $port"
+        if [ "$proto" = "icmp" ]; then
+            args="ipv4 filter OUTPUT 0 -p icmp"
+            [ -n "$icmptype" ] && args="$args --icmp-type $icmptype"
+        else
+            args="ipv4 filter OUTPUT 0 -p $proto --dport $port"
+        fi
         [ -n "$ip" ] && args="$args -d $ip"
         args="$args -j $target"
         echo "${RED}${BOLD}Direct rule to delete: $args${RESET}"
