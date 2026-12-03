@@ -24,7 +24,9 @@ while true; do
     echo "${CYAN}${BOLD}1) Add rule:"
     echo "${CYAN}${BOLD}2) Delete rule:"
     echo "${CYAN}${BOLD}3) List rules and settings:"
-    echo "${RED}${BOLD}4) Exit.${RESET}"
+    echo "${CYAN}${BOLD}4) Presets (ssh, http, https, dns, ntp, smtp, rdp, ping):"
+    echo "${CYAN}${BOLD}5) Logging:"
+    echo "${RED}${BOLD}6) Exit.${RESET}"
     ask "${YELLOW}${BOLD}Pick an option: ${RESET}" choice
 
     case "$choice" in
@@ -35,7 +37,9 @@ while true; do
             firewall-cmd --list-all
             firewall-cmd --direct --get-all-rules
             ;;
-        4) echo "${GREEN}${BOLD}Bye${RESET}"; exit 0 ;;
+        4) "$dir/firewall-neo-preset.sh" ;;
+        5) "$dir/firewall-neo-log.sh" ;;
+        6) echo "${GREEN}${BOLD}Bye${RESET}"; exit 0 ;;
         *) echo "${RED}${BOLD}Invalid choice.${RESET}" ;;
     esac
 done
